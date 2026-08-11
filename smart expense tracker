@@ -683,3 +683,9 @@ chart_button.pack(
 refresh_table()
 
 root.mainloop()
+
+
+
+
+
+
