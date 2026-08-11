@@ -1,0 +1,685 @@
+import tkinter as tk
+from tkinter import ttk, messagebox
+import sqlite3
+from datetime import datetime
+import matplotlib.pyplot as plt
+
+
+# =========================
+# DATABASE
+# =========================
+
+DB_NAME = "expenses.db"
+
+
+def create_database():
+    connection = sqlite3.connect(DB_NAME)
+    cursor = connection.cursor()
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS expenses (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            amount REAL NOT NULL,
+            category TEXT NOT NULL,
+            description TEXT,
+            date TEXT NOT NULL
+        )
+    """)
+
+    connection.commit()
+    connection.close()
+
+
+def add_expense_to_db(amount, category, description):
+    connection = sqlite3.connect(DB_NAME)
+    cursor = connection.cursor()
+
+    date = datetime.now().strftime("%Y-%m-%d")
+
+    cursor.execute("""
+        INSERT INTO expenses (amount, category, description, date)
+        VALUES (?, ?, ?, ?)
+    """, (amount, category, description, date))
+
+    connection.commit()
+    connection.close()
+
+
+def get_all_expenses():
+    connection = sqlite3.connect(DB_NAME)
+    cursor = connection.cursor()
+
+    cursor.execute("""
+        SELECT id, amount, category, description, date
+        FROM expenses
+        ORDER BY id DESC
+    """)
+
+    expenses = cursor.fetchall()
+    connection.close()
+
+    return expenses
+
+
+def delete_expense(expense_id):
+    connection = sqlite3.connect(DB_NAME)
+    cursor = connection.cursor()
+
+    cursor.execute(
+        "DELETE FROM expenses WHERE id = ?",
+        (expense_id,)
+    )
+
+    connection.commit()
+    connection.close()
+
+
+def get_category_summary():
+    connection = sqlite3.connect(DB_NAME)
+    cursor = connection.cursor()
+
+    cursor.execute("""
+        SELECT category, SUM(amount)
+        FROM expenses
+        GROUP BY category
+    """)
+
+    data = cursor.fetchall()
+    connection.close()
+
+    return data
+
+
+# =========================
+# GUI FUNCTIONS
+# =========================
+
+def refresh_table():
+    for item in expense_table.get_children():
+        expense_table.delete(item)
+
+    expenses = get_all_expenses()
+
+    for expense in expenses:
+        expense_table.insert(
+            "",
+            "end",
+            values=expense
+        )
+
+    update_total()
+
+
+def update_total():
+    expenses = get_all_expenses()
+
+    total = sum(expense[1] for expense in expenses)
+
+    total_label.config(
+        text=f"₹{total:,.2f}"
+    )
+
+
+def add_expense():
+    amount = amount_entry.get().strip()
+    category = category_combo.get().strip()
+    description = description_entry.get().strip()
+
+    if not amount or not category:
+        messagebox.showwarning(
+            "Missing Information",
+            "Please enter amount and category."
+        )
+        return
+
+    try:
+        amount = float(amount)
+
+        if amount <= 0:
+            raise ValueError
+
+    except ValueError:
+        messagebox.showerror(
+            "Invalid Amount",
+            "Please enter a valid positive number."
+        )
+        return
+
+    add_expense_to_db(
+        amount,
+        category,
+        description
+    )
+
+    amount_entry.delete(0, tk.END)
+    description_entry.delete(0, tk.END)
+    category_combo.set("Food")
+
+    refresh_table()
+
+    messagebox.showinfo(
+        "Success",
+        "Expense added successfully! 💰"
+    )
+
+
+def delete_selected():
+    selected = expense_table.selection()
+
+    if not selected:
+        messagebox.showwarning(
+            "No Selection",
+            "Please select an expense to delete."
+        )
+        return
+
+    item = expense_table.item(selected[0])
+
+    expense_id = item["values"][0]
+
+    confirm = messagebox.askyesno(
+        "Confirm Delete",
+        "Are you sure you want to delete this expense?"
+    )
+
+    if confirm:
+        delete_expense(expense_id)
+        refresh_table()
+
+
+def show_chart():
+    data = get_category_summary()
+
+    if not data:
+        messagebox.showinfo(
+            "No Data",
+            "Add some expenses first."
+        )
+        return
+
+    categories = [item[0] for item in data]
+    amounts = [item[1] for item in data]
+
+    plt.figure(figsize=(8, 6))
+
+    plt.pie(
+        amounts,
+        labels=categories,
+        autopct="%1.1f%%",
+        startangle=90
+    )
+
+    plt.title(
+        "Expense Distribution",
+        fontsize=16,
+        fontweight="bold"
+    )
+
+    plt.tight_layout()
+    plt.show()
+
+
+def show_summary():
+    data = get_category_summary()
+
+    if not data:
+        messagebox.showinfo(
+            "No Data",
+            "No expenses available."
+        )
+        return
+
+    summary = "📊 CATEGORY SUMMARY\n\n"
+
+    total = 0
+
+    for category, amount in data:
+        summary += f"• {category}: ₹{amount:,.2f}\n"
+        total += amount
+
+    summary += f"\n💰 Total: ₹{total:,.2f}"
+
+    messagebox.showinfo(
+        "Expense Summary",
+        summary
+    )
+
+
+# =========================
+# MAIN WINDOW
+# =========================
+
+create_database()
+
+root = tk.Tk()
+
+root.title("Smart Expense Tracker")
+root.geometry("1000x650")
+root.minsize(900, 600)
+
+root.configure(
+    bg="#F4F7FB"
+)
+
+
+# =========================
+# STYLES
+# =========================
+
+style = ttk.Style()
+
+style.theme_use("clam")
+
+style.configure(
+    "Treeview",
+    background="white",
+    foreground="#222222",
+    rowheight=35,
+    fieldbackground="white",
+    font=("Arial", 10)
+)
+
+style.configure(
+    "Treeview.Heading",
+    background="#4F46E5",
+    foreground="white",
+    font=("Arial", 10, "bold")
+)
+
+style.map(
+    "Treeview",
+    background=[
+        ("selected", "#C7D2FE")
+    ],
+    foreground=[
+        ("selected", "#111827")
+    ]
+)
+
+
+# =========================
+# HEADER
+# =========================
+
+header = tk.Frame(
+    root,
+    bg="#4F46E5",
+    height=90
+)
+
+header.pack(
+    fill="x"
+)
+
+title = tk.Label(
+    header,
+    text="💰 Smart Expense Tracker",
+    bg="#4F46E5",
+    fg="white",
+    font=("Arial", 24, "bold")
+)
+
+title.pack(
+    pady=(15, 0)
+)
+
+subtitle = tk.Label(
+    header,
+    text="Track your money. Control your spending.",
+    bg="#4F46E5",
+    fg="#E0E7FF",
+    font=("Arial", 11)
+)
+
+subtitle.pack()
+
+
+# =========================
+# TOTAL CARD
+# =========================
+
+total_frame = tk.Frame(
+    root,
+    bg="white",
+    bd=0,
+    highlightthickness=1,
+    highlightbackground="#E5E7EB"
+)
+
+total_frame.pack(
+    fill="x",
+    padx=30,
+    pady=20
+)
+
+total_title = tk.Label(
+    total_frame,
+    text="TOTAL SPENDING",
+    bg="white",
+    fg="#6B7280",
+    font=("Arial", 10, "bold")
+)
+
+total_title.pack(
+    pady=(15, 0)
+)
+
+total_label = tk.Label(
+    total_frame,
+    text="₹0.00",
+    bg="white",
+    fg="#111827",
+    font=("Arial", 28, "bold")
+)
+
+total_label.pack(
+    pady=(2, 15)
+)
+
+
+# =========================
+# INPUT FRAME
+# =========================
+
+input_frame = tk.Frame(
+    root,
+    bg="#F4F7FB"
+)
+
+input_frame.pack(
+    fill="x",
+    padx=30
+)
+
+
+# Amount
+
+tk.Label(
+    input_frame,
+    text="Amount",
+    bg="#F4F7FB",
+    fg="#374151",
+    font=("Arial", 10, "bold")
+).grid(
+    row=0,
+    column=0,
+    sticky="w",
+    padx=(0, 10)
+)
+
+amount_entry = ttk.Entry(
+    input_frame,
+    width=18
+)
+
+amount_entry.grid(
+    row=1,
+    column=0,
+    padx=(0, 10),
+    pady=5
+)
+
+
+# Category
+
+tk.Label(
+    input_frame,
+    text="Category",
+    bg="#F4F7FB",
+    fg="#374151",
+    font=("Arial", 10, "bold")
+).grid(
+    row=0,
+    column=1,
+    sticky="w",
+    padx=10
+)
+
+category_combo = ttk.Combobox(
+    input_frame,
+    values=[
+        "Food",
+        "Travel",
+        "Shopping",
+        "Education",
+        "Bills",
+        "Entertainment",
+        "Health",
+        "Other"
+    ],
+    width=16,
+    state="readonly"
+)
+
+category_combo.set("Food")
+
+category_combo.grid(
+    row=1,
+    column=1,
+    padx=10,
+    pady=5
+)
+
+
+# Description
+
+tk.Label(
+    input_frame,
+    text="Description",
+    bg="#F4F7FB",
+    fg="#374151",
+    font=("Arial", 10, "bold")
+).grid(
+    row=0,
+    column=2,
+    sticky="w",
+    padx=10
+)
+
+description_entry = ttk.Entry(
+    input_frame,
+    width=25
+)
+
+description_entry.grid(
+    row=1,
+    column=2,
+    padx=10,
+    pady=5
+)
+
+
+# Add Button
+
+add_button = tk.Button(
+    input_frame,
+    text="＋ Add Expense",
+    command=add_expense,
+    bg="#10B981",
+    fg="white",
+    activebackground="#059669",
+    activeforeground="white",
+    font=("Arial", 10, "bold"),
+    relief="flat",
+    padx=15,
+    pady=7,
+    cursor="hand2"
+)
+
+add_button.grid(
+    row=1,
+    column=3,
+    padx=15
+)
+
+
+# =========================
+# TABLE
+# =========================
+
+table_frame = tk.Frame(
+    root,
+    bg="white"
+)
+
+table_frame.pack(
+    fill="both",
+    expand=True,
+    padx=30,
+    pady=20
+)
+
+columns = (
+    "ID",
+    "Amount",
+    "Category",
+    "Description",
+    "Date"
+)
+
+expense_table = ttk.Treeview(
+    table_frame,
+    columns=columns,
+    show="headings"
+)
+
+for column in columns:
+    expense_table.heading(
+        column,
+        text=column
+    )
+
+expense_table.column(
+    "ID",
+    width=50,
+    anchor="center"
+)
+
+expense_table.column(
+    "Amount",
+    width=120,
+    anchor="center"
+)
+
+expense_table.column(
+    "Category",
+    width=150,
+    anchor="center"
+)
+
+expense_table.column(
+    "Description",
+    width=300,
+    anchor="center"
+)
+
+expense_table.column(
+    "Date",
+    width=150,
+    anchor="center"
+)
+
+scrollbar = ttk.Scrollbar(
+    table_frame,
+    orient="vertical",
+    command=expense_table.yview
+)
+
+expense_table.configure(
+    yscrollcommand=scrollbar.set
+)
+
+expense_table.pack(
+    side="left",
+    fill="both",
+    expand=True
+)
+
+scrollbar.pack(
+    side="right",
+    fill="y"
+)
+
+
+# =========================
+# BUTTONS
+# =========================
+
+button_frame = tk.Frame(
+    root,
+    bg="#F4F7FB"
+)
+
+button_frame.pack(
+    fill="x",
+    padx=30,
+    pady=(0, 20)
+)
+
+
+delete_button = tk.Button(
+    button_frame,
+    text="🗑 Delete Selected",
+    command=delete_selected,
+    bg="#EF4444",
+    fg="white",
+    activebackground="#DC2626",
+    activeforeground="white",
+    font=("Arial", 10, "bold"),
+    relief="flat",
+    padx=15,
+    pady=8,
+    cursor="hand2"
+)
+
+delete_button.pack(
+    side="left"
+)
+
+
+summary_button = tk.Button(
+    button_frame,
+    text="📊 Category Summary",
+    command=show_summary,
+    bg="#6366F1",
+    fg="white",
+    activebackground="#4F46E5",
+    activeforeground="white",
+    font=("Arial", 10, "bold"),
+    relief="flat",
+    padx=15,
+    pady=8,
+    cursor="hand2"
+)
+
+summary_button.pack(
+    side="left",
+    padx=10
+)
+
+
+chart_button = tk.Button(
+    button_frame,
+    text="📈 View Chart",
+    command=show_chart,
+    bg="#F59E0B",
+    fg="white",
+    activebackground="#D97706",
+    activeforeground="white",
+    font=("Arial", 10, "bold"),
+    relief="flat",
+    padx=15,
+    pady=8,
+    cursor="hand2"
+)
+
+chart_button.pack(
+    side="left"
+)
+
+
+# Load existing data
+
+refresh_table()
+
+root.mainloop()
